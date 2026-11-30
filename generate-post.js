@@ -11,8 +11,7 @@ const MODELS = [
   "gemini-3.8-flash",
   "gemini-3.6-flash",
   "gemini-3.5-flash-lite",
-  "gemini-3.1-flash-lite",
-  "gemini-4-argon"
+  "gemini-4-hydrogen"
 ];
 
 const TOPICS = [
@@ -54,19 +53,24 @@ function parseJsonResponse(rawText) {
   return JSON.parse(cleaned);
 }
 
+function buildEndpointUrl(model, apiKey) {
+  const cleanModel = String(model).trim();
+  const cleanKey = String(apiKey).trim();
+  const endpoint = new URL(
+    `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){cleanModel}:generateContent`
+  );
+  endpoint.searchParams.set("key", cleanKey);
+  return endpoint.toString();
+}
+
 async function generateWithFallback(prompt) {
   const errors = [];
 
   for (const model of MODELS) {
     console.log("Trying model: " + model);
     try {
-      const url =
-        "[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)" +
-        model +
-        ":generateContent?key=" +
-        encodeURIComponent(API_KEY);
-
-      const res = await fetch(url, {
+      const endpointUrl = buildEndpointUrl(model, API_KEY);
+      const res = await fetch(endpointUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
