@@ -7,6 +7,15 @@ if (!API_KEY) {
   process.exit(1);
 }
 
+// Tries models in order; if one fails or isn't available, automatically moves to the next.
+const MODELS = [
+  "gemini-3.8-flash",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-4-argon"
+];
+
 const TOPICS = [
   "Best Chicken and Mutton Dum Biryani in Ambala Cantt for Lunch or Dinner",
   "Why Slow-Cooked Dum Biryani Beats Regular Pulao Every Time",
@@ -34,12 +43,66 @@ function slugify(text) {
     .slice(0, 60);
 }
 
+function parseJsonResponse(rawText) {
+  if (!rawText) {
+    throw new Error("Empty response from Gemini");
+  }
+  const cleaned = rawText
+    .trim()
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/\s*```$/i, "");
+  return JSON.parse(cleaned);
+}
+
+async function generateWithFallback(prompt) {
+  const errors = [];
+
+  for (const model of MODELS) {
+    console.log(`Trying model: ${model}`);
+    try {
+      const res = await fetch(
+        `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){model}:generateContent?key=${API_KEY}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { responseMimeType: "application/json" }
+          })
+        }
+      );
+
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(`HTTP ${res.status}: ${errText}`);
+      }
+
+      const data = await res.json();
+      const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+      const parsed = parseJsonResponse(rawText);
+
+      if (!parsed.title || !parsed.bodyHtml) {
+        throw new Error("Missing required fields in model JSON output");
+      }
+
+      console.log(`Succeeded with model: ${model}`);
+      return parsed;
+    } catch (err) {
+      console.warn(`Model ${model} failed: ${err.message}`);
+      errors.push(`${model} -> ${err.message}`);
+    }
+  }
+
+  throw new Error(`All fallback models failed:\n${errors.join("\n")}`);
+}
+
 async function run() {
   const today = new Date().toISOString().slice(0, 10);
   const weekIndex = Math.floor(Date.now() / (7 * 24 * 60 * 60 * 1000)) % TOPICS.length;
   const topic = TOPICS[weekIndex];
 
-  const prompt = `Write an engaging, local-SEO-optimized blog post (450-600 words) for "Biryani On-The-Go", a biryani cafe at BC Bazaar, Staff Road, Ambala Cantt (tagline: "Authentic Flavour, Anytime!", phone: 90342 70968, website: https://www.biryanionthego.in/Menu.html).
+  const prompt = `Write an engaging, local-SEO-optimized blog post (450-600 words) for "Biryani On-The-Go", a biryani cafe at BC Bazaar, Staff Road, Ambala Cantt (tagline: "Authentic Flavour, Anytime!", phone: 90342 70968, website: [https://www.biryanionthego.in/Menu.html](https://www.biryanionthego.in/Menu.html)).
 Topic: ${topic}
 
 Requirements:
@@ -57,25 +120,7 @@ Return ONLY valid JSON with this exact shape (no markdown fences):
   "bodyHtml": "Clean HTML using only <h2>, <p>, <ul>, <li>, <strong>, and <a href='/Menu.html'> tags"
 }`;
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${API_KEY}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: "application/json" }
-      })
-    }
-  );
-
-  if (!res.ok) {
-    throw new Error(`Gemini API error: ${res.status} ${await res.text()}`);
-  }
-
-  const data = await res.json();
-  const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  const post = JSON.parse(rawText);
+  const post = await generateWithFallback(prompt);
 
   const slug = `${today}-${slugify(post.title)}`;
   const fileName = `${slug}.html`;
@@ -88,8 +133,8 @@ Return ONLY valid JSON with this exact shape (no markdown fences):
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeHtml(post.title)} | Biryani On-The-Go</title>
-  <meta name="description" content="${escapeHtml(post.metaDescription)}" />
-  <link rel="canonical" href="https://www.biryanionthego.in/blog/${fileName}" />
+  <meta name="description" content="${escapeHtml(post.metaDescription || "")}" />
+  <link rel="canonical" href="[https://www.biryanionthego.in/blog/$](https://www.biryanionthego.in/blog/$){fileName}" />
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fffaf5; color: #2b1810; line-height: 1.7; }
     header { background: #7a1c1c; color: #fff; padding: 1.25rem 1rem; text-align: center; border-bottom: 4px solid #f26522; }
@@ -131,23 +176,26 @@ Return ONLY valid JSON with this exact shape (no markdown fences):
   fs.writeFileSync(path.join(blogDir, fileName), postHtml, "utf8");
 
   const indexPath = path.join(__dirname, "blog.html");
-  let indexHtml = fs.readFileSync(indexPath, "utf8");
-
-  const cardHtml = `    <div class="post-card">
+  if (fs.existsSync(indexPath)) {
+    let indexHtml = fs.readFileSync(indexPath, "utf8");
+    const cardHtml = `    <div class="post-card">
       <div class="meta">${today}</div>
       <h2><a href="/blog/${fileName}">${escapeHtml(post.title)}</a></h2>
-      <p>${escapeHtml(post.excerpt)}</p>
+      <p>${escapeHtml(post.excerpt || "")}</p>
     </div>\n`;
 
-  indexHtml = indexHtml.replace(
-    /<!-- BLOG_LIST_START -->[\s\S]*?<!-- BLOG_LIST_END -->/,
-    (match) => {
-      const cleaned = match.replace("<p>Fresh weekly stories and biryani guides coming right up!</p>", "");
-      return cleaned.replace("<!-- BLOG_LIST_START -->", `<!-- BLOG_LIST_START -->\n${cardHtml}`);
+    if (indexHtml.includes("<!-- BLOG_LIST_START -->") && indexHtml.includes("<!-- BLOG_LIST_END -->")) {
+      indexHtml = indexHtml.replace(
+        /<!-- BLOG_LIST_START -->[\s\S]*?<!-- BLOG_LIST_END -->/,
+        (match) => {
+          const cleaned = match.replace("<p>Fresh weekly stories and biryani guides coming right up!</p>", "");
+          return cleaned.replace("<!-- BLOG_LIST_START -->", `<!-- BLOG_LIST_START -->\n${cardHtml}`);
+        }
+      );
+      fs.writeFileSync(indexPath, indexHtml, "utf8");
     }
-  );
+  }
 
-  fs.writeFileSync(indexPath, indexHtml, "utf8");
   console.log(`Generated /blog/${fileName}`);
 }
 
