@@ -1,1 +1,33 @@
+name: Weekly SEO Blog Post
 
+on:
+  schedule:
+    - cron: "0 4 * * 1" # Every Monday at 9:30 AM IST (04:00 UTC)
+  workflow_dispatch: {}  # Allows manual test runs anytime
+
+jobs:
+  publish-blog:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GH_PAT }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Generate weekly SEO blog post
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node generate-post.js
+
+      - name: Commit and push new post
+        run: |
+          git config user.name "BiryaniOnTheGo-Bot"
+          git config user.email "botgambala@gmail.com"
+          git add blog/ blog.html
+          git commit -m "Publish weekly SEO blog post ($(date +%F))" || exit 0
+          git push origin main
