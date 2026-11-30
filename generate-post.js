@@ -7,7 +7,6 @@ if (!API_KEY) {
   process.exit(1);
 }
 
-// Tries models in order; if one fails or isn't available, automatically moves to the next.
 const MODELS = [
   "gemini-3.8-flash",
   "gemini-3.6-flash",
@@ -59,23 +58,26 @@ async function generateWithFallback(prompt) {
   const errors = [];
 
   for (const model of MODELS) {
-    console.log(`Trying model: ${model}`);
+    console.log("Trying model: " + model);
     try {
-      const res = await fetch(
-        `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){model}:generateContent?key=${API_KEY}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { responseMimeType: "application/json" }
-          })
-        }
-      );
+      const url =
+        "[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)" +
+        model +
+        ":generateContent?key=" +
+        encodeURIComponent(API_KEY);
+
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { responseMimeType: "application/json" }
+        })
+      });
 
       if (!res.ok) {
         const errText = await res.text();
-        throw new Error(`HTTP ${res.status}: ${errText}`);
+        throw new Error("HTTP " + res.status + ": " + errText);
       }
 
       const data = await res.json();
@@ -86,15 +88,15 @@ async function generateWithFallback(prompt) {
         throw new Error("Missing required fields in model JSON output");
       }
 
-      console.log(`Succeeded with model: ${model}`);
+      console.log("Succeeded with model: " + model);
       return parsed;
     } catch (err) {
-      console.warn(`Model ${model} failed: ${err.message}`);
-      errors.push(`${model} -> ${err.message}`);
+      console.warn("Model " + model + " failed: " + err.message);
+      errors.push(model + " -> " + err.message);
     }
   }
 
-  throw new Error(`All fallback models failed:\n${errors.join("\n")}`);
+  throw new Error("All fallback models failed:\n" + errors.join("\n"));
 }
 
 async function run() {
