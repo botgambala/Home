@@ -1,17 +1,18 @@
 const fs = require("fs");
 const path = require("path");
 
-const API_KEY = process.env.GEMINI_API_KEY;
+const rawKey = process.env.GEMINI_API_KEY || "";
+const API_KEY = rawKey.trim();
 if (!API_KEY) {
   console.error("Missing GEMINI_API_KEY");
   process.exit(1);
 }
 
 const MODELS = [
+  "gemini-4-hydrogen",
   "gemini-3.8-flash",
   "gemini-3.6-flash",
-  "gemini-3.5-flash-lite",
-  "gemini-4-hydrogen"
+  "gemini-3.5-flash-lite"
 ];
 
 const TOPICS = [
@@ -53,26 +54,24 @@ function parseJsonResponse(rawText) {
   return JSON.parse(cleaned);
 }
 
-function buildEndpointUrl(model, apiKey) {
-  const cleanModel = String(model).trim();
-  const cleanKey = String(apiKey).trim();
-  const endpoint = new URL(
-    `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){cleanModel}:generateContent`
-  );
-  endpoint.searchParams.set("key", cleanKey);
-  return endpoint.toString();
-}
-
 async function generateWithFallback(prompt) {
   const errors = [];
 
   for (const model of MODELS) {
-    console.log("Trying model: " + model);
+    const cleanModel = String(model).trim();
+    console.log("Trying model: " + cleanModel);
     try {
-      const endpointUrl = buildEndpointUrl(model, API_KEY);
-      const res = await fetch(endpointUrl, {
+      const endpoint =
+        "[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)" +
+        encodeURIComponent(cleanModel) +
+        ":generateContent";
+
+      const res = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": API_KEY
+        },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: { responseMimeType: "application/json" }
@@ -92,11 +91,11 @@ async function generateWithFallback(prompt) {
         throw new Error("Missing required fields in model JSON output");
       }
 
-      console.log("Succeeded with model: " + model);
+      console.log("Succeeded with model: " + cleanModel);
       return parsed;
     } catch (err) {
-      console.warn("Model " + model + " failed: " + err.message);
-      errors.push(model + " -> " + err.message);
+      console.warn("Model " + cleanModel + " failed: " + err.message);
+      errors.push(cleanModel + " -> " + err.message);
     }
   }
 
