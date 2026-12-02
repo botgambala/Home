@@ -2,12 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 
-const API_KEY = String(process.env.GEMINI_API_KEY || '')
-  .trim()
-  .replace(/^["']|["']$/g, '');
-
-console.log('GEMINI_API_KEY length: ' + API_KEY.length);
-
+const API_KEY = String(process.env.GEMINI_API_KEY || '').trim();
 if (!API_KEY) {
   console.error('Missing GEMINI_API_KEY');
   process.exit(1);
@@ -16,8 +11,7 @@ if (!API_KEY) {
 const MODELS = [
   'gemini-3.8-flash',
   'gemini-3.6-flash',
-  'gemini-3.5-flash-lite',
-  'gemini-4-hydrogen'
+  'gemini-3.5-flash-lite'
 ];
 
 const TOPICS = [
@@ -62,18 +56,17 @@ function parseJsonResponse(rawText) {
 function postJson(modelName, payloadObj) {
   return new Promise((resolve, reject) => {
     const body = JSON.stringify(payloadObj);
-    const cleanModel = String(modelName).trim();
-    const base = '[https://generativelanguage.googleapis.com](https://generativelanguage.googleapis.com)';
-    const fullUrl = new URL(
-      base + '/v1beta/models/' + cleanModel + ':generateContent?key=' + API_KEY
-    );
+    const reqPath =
+      '/v1beta/models/' +
+      String(modelName).trim() +
+      ':generateContent?key=' +
+      encodeURIComponent(API_KEY);
 
     const req = https.request(
       {
-        protocol: fullUrl.protocol,
-        hostname: fullUrl.hostname,
-        port: fullUrl.port || 443,
-        path: fullUrl.pathname + fullUrl.search,
+        hostname: 'generativelanguage.googleapis.com',
+        port: 443,
+        path: reqPath,
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -108,10 +101,9 @@ async function generateWithFallback(prompt) {
   };
 
   for (const model of MODELS) {
-    const cleanModel = String(model).trim();
-    console.log('Trying model: ' + cleanModel);
+    console.log('Trying model: ' + model);
     try {
-      const rawResponse = await postJson(cleanModel, payload);
+      const rawResponse = await postJson(model, payload);
       const data = JSON.parse(rawResponse);
       const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
       const parsed = parseJsonResponse(rawText);
@@ -120,11 +112,11 @@ async function generateWithFallback(prompt) {
         throw new Error('Missing required fields in model JSON output');
       }
 
-      console.log('Succeeded with model: ' + cleanModel);
+      console.log('Succeeded with model: ' + model);
       return parsed;
     } catch (err) {
-      console.warn('Model ' + cleanModel + ' failed: ' + err.message);
-      errors.push(cleanModel + ' -> ' + err.message);
+      console.warn('Model ' + model + ' failed: ' + err.message);
+      errors.push(model + ' -> ' + err.message);
     }
   }
 
